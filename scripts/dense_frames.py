@@ -2,7 +2,7 @@
 """逐帧/慢放看一段：把 [START, END] 按指定帧率抽出来拼成带帧号的接触表。
 
 Usage:
-  python3 dense_frames.py VIDEO START END [--fps 24] [--cols 6] [--width 300] [-o out.jpg]
+  python3 dense_frames.py VIDEO START END [--fps 24] [--cols 6] [--width 300] [-o out.jpg | -o DIR]
   START/END 可写秒(12.4) 或 mm:ss.xxx (00:12.400)
 
 用途：看运动曲线/缓动、转场的具体帧、口型/动作是否卡在声音上、穿模、闪烁。
@@ -17,6 +17,9 @@ import sys
 import tempfile
 
 from PIL import Image, ImageDraw, ImageFont
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from analyze_video import inp, is_url, ua  # noqa: E402
 
 
 def parse_t(s):
@@ -36,7 +39,7 @@ def font(size):
 
 def src_fps(path):
     r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                        "stream=avg_frame_rate", "-of", "default=nw=1:nk=1", path], capture_output=True, text=True)
+                        "stream=avg_frame_rate", "-of", "default=nw=1:nk=1", *ua(path), path], capture_output=True, text=True)
     n, d = (r.stdout.strip() or "30/1").split("/")
     return float(n) / float(d) if float(d) else 30.0
 
@@ -62,7 +65,7 @@ def main():
         print(f"帧数超过 {a.max}，降到 {fps:.2f}fps；要更密就缩短区间", file=sys.stderr)
     sfps = src_fps(a.video)
     tmp = tempfile.mkdtemp()
-    subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t0}", "-i", a.video, "-t", f"{t1 - t0}", "-an",
+    subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t0}", *inp(a.video), "-t", f"{t1 - t0}", "-an",
                     "-vf", f"fps={fps},scale={a.width}:-2", os.path.join(tmp, "f_%04d.jpg")], check=True)
     files = sorted(os.listdir(tmp))
     if not files:
@@ -79,7 +82,13 @@ def main():
         x, y = (k % a.cols) * w, (k // a.cols) * (h + lab)
         sheet.paste(im, (x, y + lab))
         d.text((x + 4, y + 2), f"#{k + 1} {t:7.3f}s F{int(round(t * sfps)):05d}", fill=(240, 240, 240), font=f)
-    out = a.out or os.path.splitext(a.video)[0] + f"_dense_{t0:.2f}-{t1:.2f}.jpg"
+    base = "dense" if is_url(a.video) else os.path.splitext(a.video)[0] + "_dense"
+    name = f"{os.path.basename(base)}_{t0:.2f}-{t1:.2f}.jpg"
+    if a.out and not a.out.lower().endswith((".jpg", ".jpeg", ".png")):  # -o 给的是目录
+        os.makedirs(a.out, exist_ok=True)
+        out = os.path.join(a.out, name)
+    else:
+        out = a.out or f"{base}_{t0:.2f}-{t1:.2f}.jpg"
     sheet.save(out, quality=88)
     shutil.rmtree(tmp)
     print(os.path.abspath(out))

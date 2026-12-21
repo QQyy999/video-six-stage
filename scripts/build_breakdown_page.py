@@ -116,11 +116,13 @@ def build(root, copy_video=False, video_url=None):
     # video source
     if video_url:
         vsrc = video_url
-    elif copy_video:
+    elif copy_video and not av.is_url(info["file"]):
         dst = os.path.join(root, "video" + os.path.splitext(info["file"])[1])
         if not os.path.exists(dst):
             shutil.copy2(info["file"], dst)
         vsrc = os.path.basename(dst)
+    elif av.is_url(info["file"]):
+        vsrc = info["file"]  # 在线直链（部分站点有防盗链，播不了就用 --copy-video 或本地文件）
     else:
         vsrc = os.path.relpath(info["file"], root)
     au = A.get("audio") or {}

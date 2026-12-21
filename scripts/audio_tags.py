@@ -20,6 +20,9 @@ import sys
 
 import numpy as np
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from analyze_video import inp, is_url  # noqa: E402
+
 LABELS = {
     "speech": "人声说话",
     "singing voice": "人声演唱",
@@ -48,7 +51,7 @@ VOICE = {"人声说话", "人声演唱"}
 
 
 def load_audio(path, sr=48000):
-    r = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-vn", "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"],
+    r = subprocess.run(["ffmpeg", "-v", "error", *inp(path), "-vn", "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"],
                        capture_output=True)
     return np.frombuffer(r.stdout, np.int16).astype(np.float32) / 32768.0
 
@@ -77,7 +80,7 @@ def main():
     for x in [s.strip() for s in a.labels.split(",") if s.strip()]:
         labels[x] = x
     en = list(labels)
-    out = a.out or os.path.splitext(a.video)[0] + "_analysis"
+    out = a.out or ("analysis" if is_url(a.video) else os.path.splitext(a.video)[0] + "_analysis")
     os.makedirs(out, exist_ok=True)
 
     sr = 48000

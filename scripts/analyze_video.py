@@ -2,7 +2,7 @@
 """Make a video "watchable and listenable" for a model that only reads text + images.
 
 Usage:
-  python3 analyze_video.py VIDEO -o OUT_DIR [--scene 0.3] [--max-frames 120]
+  python3 analyze_video.py VIDEO|直链URL -o OUT_DIR [--scene 0.3] [--max-frames 120]
                            [--transcribe] [--whisper-model small]
 
 Writes into OUT_DIR:
@@ -35,6 +35,24 @@ try:
     from PIL import Image, ImageDraw, ImageFont
 except ImportError:  # pragma: no cover
     Image = None
+
+
+# ----------------------------------------------------------------- input (本地文件 或 直链在线读取)
+UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 "
+      "(KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1")
+
+
+def is_url(path):
+    return str(path).startswith(("http://", "https://"))
+
+
+def ua(path):
+    """在线直链：ffmpeg/ffprobe 带上 UA 直接读流，不落盘；本地文件：无额外参数。"""
+    return ["-user_agent", UA] if is_url(path) else []
+
+
+def inp(path):
+    return ua(path) + ["-i", path]
 
 
 # ----------------------------------------------------------------- helpers
@@ -70,7 +88,7 @@ def font(size=14):
 
 # ----------------------------------------------------------------- probe
 def probe(path):
-    r = run(["ffprobe", "-v", "error", "-print_format", "json", "-show_streams", "-show_format", path])
+    r = run(["ffprobe", "-v", "error", "-print_format", "json", "-show_streams", "-show_format", *ua(path), path])
     d = json.loads(r.stdout or "{}")
     if not d.get("streams"):
         sys.exit(f"ffprobe 读不了这个文件: {path}")
@@ -88,7 +106,7 @@ def probe(path):
     if abs(rot) in (90, 270):
         w, h = h, w
     return {
-        "file": os.path.abspath(path),
+        "file": path if is_url(path) else os.path.abspath(path),
         "duration": round(dur, 3),
         "fps": round(fps, 3),
         "width": w,
@@ -107,7 +125,7 @@ def probe(path):
 
 # ----------------------------------------------------------------- video passes
 def scene_cuts(path, thr):
-    r = run(["ffmpeg", "-hide_banner", "-nostats", "-i", path, "-an", "-vf",
+    r = run(["ffmpeg", "-hide_banner", "-nostats", *inp(path), "-an", "-vf",
              f"scale=320:-2,select='gt(scene,{thr})',metadata=print", "-f", "null", "-"])
     times, scores = [], []
     cur_t = None
@@ -128,7 +146,7 @@ def soft_transitions(path, hard_cuts, thr=0.45, fps=30):
     同一镜头里的运镜一般不会让整体配色突变，所以这个指标对「换了一个场景」敏感、对运镜不太敏感。
     仍可能把剧烈运镜/光效误判为转场 → 用 transitions_*.jpg 逐个确认。"""
     W, H = 64, 36
-    p = subprocess.Popen(["ffmpeg", "-v", "error", "-i", path, "-an", "-vf", f"fps={fps},scale={W}:{H}",
+    p = subprocess.Popen(["ffmpeg", "-v", "error", *inp(path), "-an", "-vf", f"fps={fps},scale={W}:{H}",
                           "-pix_fmt", "rgb24", "-f", "rawvideo", "-"], stdout=subprocess.PIPE)
     hs, lu = [], []
     n = W * H * 3
@@ -211,7 +229,7 @@ def motion_pass(path, info, cap_fps=60):
     if fps > cap_fps:
         vf = f"fps={cap_fps}," + vf
         fps = cap_fps
-    p = subprocess.Popen(["ffmpeg", "-v", "error", "-i", path, "-an", "-vf", vf, "-f", "rawvideo", "-"],
+    p = subprocess.Popen(["ffmpeg", "-v", "error", *inp(path), "-an", "-vf", vf, "-f", "rawvideo", "-"],
                          stdout=subprocess.PIPE)
     size = W * H
     prev = None
@@ -307,7 +325,7 @@ def flicker_events(luma, fps, thr=0.06):
 
 # ----------------------------------------------------------------- audio
 def load_audio(path, sr):
-    r = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-vn", "-ac", "1", "-ar", str(sr),
+    r = subprocess.run(["ffmpeg", "-v", "error", *inp(path), "-vn", "-ac", "1", "-ar", str(sr),
                         "-f", "s16le", "-"], capture_output=True)
     return np.frombuffer(r.stdout, np.int16).astype(np.float32) / 32768.0
 
@@ -469,10 +487,10 @@ def extract_frames(path, info, times, out_dir, width=480, prefix="frames"):
     script = os.path.join(out_dir, "_select.txt")
     with open(script, "w") as f:
         f.write(vf)
-    r = run(["ffmpeg", "-v", "error", "-y", "-i", path, "-an", "-filter_script:v", script,
+    r = run(["ffmpeg", "-v", "error", "-y", *inp(path), "-an", "-filter_script:v", script,
              "-fps_mode", "passthrough", "-q:v", "3", tmp])
     if r.returncode != 0:  # older ffmpeg
-        run(["ffmpeg", "-v", "error", "-y", "-i", path, "-an", "-filter_script:v", script,
+        run(["ffmpeg", "-v", "error", "-y", *inp(path), "-an", "-filter_script:v", script,
              "-vsync", "0", "-q:v", "3", tmp])
     os.remove(script)
     got = sorted(f for f in os.listdir(out_dir) if f.startswith("_tmp_"))
@@ -652,7 +670,7 @@ def main():
     ap.add_argument("--whisper-model", default="small")
     a = ap.parse_args()
 
-    root = a.out or os.path.splitext(a.video)[0] + "_analysis"
+    root = a.out or ("analysis" if is_url(a.video) else os.path.splitext(a.video)[0] + "_analysis")
     os.makedirs(root, exist_ok=True)
     info = probe(a.video)
     print(f"[1/6] probe: {info['duration']}s {info['fps']}fps {info['width']}x{info['height']}", file=sys.stderr)

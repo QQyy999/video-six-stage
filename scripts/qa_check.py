@@ -36,7 +36,7 @@ def run(cmd):
 
 def ts_gaps(path, fps):
     r = run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time",
-             "-of", "csv=p=0", path])
+             "-of", "csv=p=0", *av.ua(path), path])
     pts = sorted(float(x) for x in r.stdout.split() if x and x != "N/A")
     if len(pts) < 3:
         return []
@@ -47,7 +47,7 @@ def ts_gaps(path, fps):
 
 
 def detect(path, vf=None, af=None, pat=None):
-    cmd = ["ffmpeg", "-hide_banner", "-nostats", "-i", path]
+    cmd = ["ffmpeg", "-hide_banner", "-nostats", *av.inp(path)]
     if vf:
         cmd += ["-an", "-vf", vf]
     if af:
@@ -77,7 +77,7 @@ def main():
     ap.add_argument("--allow-holds", action="store_true", help="一拍二/定格是风格，不算卡顿")
     a = ap.parse_args()
 
-    out = a.out or os.path.splitext(a.video)[0] + "_qa"
+    out = a.out or ("qa" if av.is_url(a.video) else os.path.splitext(a.video)[0] + "_qa")
     os.makedirs(out, exist_ok=True)
     info = av.probe(a.video)
     fps = info["fps"]

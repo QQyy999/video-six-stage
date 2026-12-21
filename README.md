@@ -8,7 +8,7 @@
 
 | 脚本 | 作用 |
 |---|---|
-| `scripts/fetch_video.py` | 抖音分享口令或链接 → 无水印 MP4（默认取 1080p）+ 作品数据；其他站点走 yt-dlp |
+| `scripts/fetch_video.py` | 抖音分享口令或链接 → 无水印直链（`--url-only`，不下载）或无水印 MP4，默认取 1080p，附作品数据；其他站点走 yt-dlp |
 | `scripts/analyze_video.py` | 抽关键帧和接触表；检测硬切和叠化、经黑、变形等软转场，每处出「前/中/后」三格图；算运动曲线、一拍几、起音点和 BPM、声画对齐；`--transcribe` 用 Whisper 转写口播 |
 | `scripts/audio_tags.py` | 用 CLAP 零样本识别声音类型：人声、电子乐、钢琴、弦乐，以及嗖声、撞击、点击、快门、水滴、引擎等音效 |
 | `scripts/dense_frames.py` | 把任意一段按指定帧率逐帧展开，用来看慢动作 |
@@ -27,20 +27,25 @@
 
 可选依赖：
 - `faster-whisper`：转写口播。
-- `yt-dlp`：下载非抖音链接。
+- `yt-dlp`：解析或下载非抖音链接。
 - `torch` + `transformers`：识别声音类型（首次运行下载约 600MB 模型）。
 
 ## 快速开始
 
 ```bash
 S=scripts
-python3 $S/fetch_video.py "<抖音分享口令或链接>" -o work
-python3 $S/analyze_video.py work/<视频>.mp4 -o work/analysis --transcribe
-python3 $S/audio_tags.py work/<视频>.mp4 -o work/analysis
+# 不下载：解析无水印直链，所有脚本直接在线读流，视频不落盘
+V=$(python3 $S/fetch_video.py "<抖音分享口令或链接>" --url-only -o work | tail -1)
+python3 $S/analyze_video.py "$V" -o work/analysis --transcribe
+python3 $S/audio_tags.py "$V" -o work/analysis
 python3 $S/build_breakdown_page.py work/analysis --init    # 自动切出动作段 → segments.json
 # 让 AI 看 work/analysis 里的图和 md，填写 segments.json
-python3 $S/build_breakdown_page.py work/analysis --copy-video   # → work/analysis/index.html
+python3 $S/build_breakdown_page.py work/analysis           # → work/analysis/index.html（视频直接播在线直链）
 ```
+
+要原片文件时，把第一行换成 `python3 $S/fetch_video.py "<链接>" -o work`。这一行会下载无水印 MP4；之后把 `$V` 换成这个文件路径，生成拉片页时加 `--copy-video`。
+
+在线读流不占磁盘，但每个脚本都会重新拉一遍流：全套流量约是原片的 8 倍，耗时比本地文件多约 20%。抖音直链几小时后会过期，拉片页要长期保留，就用下载模式。
 
 也可以直接对 AI 说：「用六阶段分析法拆一下这个视频 <链接>」。
 
@@ -48,7 +53,7 @@ python3 $S/build_breakdown_page.py work/analysis --copy-video   # → work/analy
 
 - 模型看到的是抽帧，不是连续播放的画面，运动顺不顺要结合运动曲线和逐帧图判断。
 - 声音类型识别是零样本模型的估计。音乐底下压着的人声容易漏判，有没有口播以 Whisper 转写为准。
-- 抖音网页接口可能改版，下载失败时直接传本地视频文件即可。
+- 抖音网页接口可能改版。解析或下载失败时，直接传本地视频文件即可。
 - 请只用参考视频学习手法，不要搬运原片素材。
 
 ## License
